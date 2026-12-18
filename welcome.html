@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;"
+  />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Racso Player</title>
+  <style>
+    :root {
+      --bg: #0a0c10;
+      --surface: rgba(255, 255, 255, 0.028);
+      --surface-hover: rgba(255, 255, 255, 0.055);
+      --surface-strong: rgba(18, 22, 30, 0.88);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-hover: rgba(255, 255, 255, 0.16);
+      --accent: #93c5fd;
+      --accent-soft: rgba(147, 197, 253, 0.12);
+      --accent-border: rgba(147, 197, 253, 0.34);
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --danger: #fca5a5;
+      --danger-bg: rgba(239, 68, 68, 0.11);
+      --danger-border: rgba(248, 113, 113, 0.28);
+      --radius-lg: 16px;
+      --radius-md: 11px;
+      --radius-sm: 8px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+        "Hiragino Sans GB", "Helvetica Neue", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    body {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      background-image:
+        radial-gradient(640px 360px at 50% -10%, rgba(148, 163, 184, 0.09), transparent 72%),
+        radial-gradient(420px 280px at 82% 108%, rgba(147, 197, 253, 0.045), transparent 70%);
+    }
+
+    /* Subtle architectural hairline grid backdrop */
+    .ambient-grid {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.24;
+      background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.028) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.028) 1px, transparent 1px);
+      background-size: 48px 48px;
+      mask-image: radial-gradient(ellipse 68% 58% at 50% 42%, black 20%, transparent 80%);
+      -webkit-mask-image: radial-gradient(ellipse 68% 58% at 50% 42%, black 20%, transparent 80%);
+    }
+
+    /* Frameless top drag strip */
+    .topbar {
+      position: relative;
+      z-index: 10;
+      height: 44px;
+      padding: 0 14px 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      -webkit-app-region: drag;
+      flex-shrink: 0;
+    }
+
+    .brand-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+
+    .brand-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #cbd5e1, #64748b);
+      box-shadow: 0 0 8px rgba(147, 197, 253, 0.35);
+    }
+
+    .window-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      -webkit-app-region: no-drag;
+    }
+
+    .icon-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      height: 28px;
+      min-width: 28px;
+      padding: 0 7px;
+      border-radius: 7px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      font-size: 11px;
+      cursor: pointer;
+      transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+
+    .icon-btn:hover {
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text-primary);
+    }
+
+    .icon-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--accent);
+    }
+
+    .icon-btn.danger:hover {
+      background: rgba(239, 68, 68, 0.16);
+      color: #fecaca;
+    }
+
+    .icon-btn:disabled {
+      opacity: 0.36;
+      cursor: default;
+      pointer-events: none;
+    }
+
+    .icon-btn svg {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+    }
+
+    /* Main centered container */
+    .stage {
+      position: relative;
+      z-index: 2;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 12px 24px 20px;
+      overflow-y: auto;
+    }
+
+    .shell {
+      width: 100%;
+      max-width: 580px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+    }
+
+    /* Hero emblem & heading */
+    .hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 12px;
+    }
+
+    .emblem-wrap {
+      width: 78px;
+      height: 78px;
+      display: grid;
+      place-items: center;
+      position: relative;
+    }
+
+    .emblem-wrap svg {
+      width: 78px;
+      height: 78px;
+      filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.55));
+    }
+
+    .hero h1 {
+      font-size: 24px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+      line-height: 1.2;
+    }
+
+    .hero p {
+      font-size: 13px;
+      color: var(--text-secondary);
+      line-height: 1.5;
+    }
+
+    /* Dropzone */
+    .dropzone {
+      width: 100%;
+      border: 1px dashed rgba(255, 255, 255, 0.14);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.032), rgba(255, 255, 255, 0.014));
+      border-radius: var(--radius-lg);
+      padding: 26px 22px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      transition:
+        border-color 160ms ease,
+        background-color 160ms ease,
+        transform 160ms ease,
+        box-shadow 160ms ease;
+    }
+
+    .dropzone:hover {
+      border-color: rgba(147, 197, 253, 0.38);
+      background: linear-gradient(180deg, rgba(147, 197, 253, 0.06), rgba(255, 255, 255, 0.02));
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+    }
+
+    .dropzone:active {
+      transform: scale(0.995);
+    }
+
+    .dropzone-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      display: grid;
+      place-items: center;
+      color: var(--accent);
+    }
+
+    .dropzone-title {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    .dropzone-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      line-height: 1.45;
+      text-align: center;
+    }
+
+    /* URL form */
+    .url-form {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 6px 6px 13px;
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      transition: border-color 150ms ease, background-color 150ms ease;
+    }
+
+    .url-form:focus-within {
+      border-color: var(--accent-border);
+      background: rgba(255, 255, 255, 0.042);
+    }
+
+    .url-icon {
+      width: 15px;
+      height: 15px;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .url-input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: var(--text-primary);
+      font-size: 13px;
+      font-family: inherit;
+      user-select: text;
+    }
+
+    .url-input::placeholder {
+      color: var(--text-muted);
+    }
+
+    .url-submit {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.075);
+      color: var(--text-primary);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 7px 14px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease;
+      flex-shrink: 0;
+    }
+
+    .url-submit:hover {
+      background: rgba(147, 197, 253, 0.18);
+      border-color: var(--accent-border);
+      color: #ffffff;
+    }
+
+    /* Error notice */
+    .error-banner {
+      width: 100%;
+      padding: 9px 13px;
+      border-radius: var(--radius-sm);
+      background: var(--danger-bg);
+      border: 1px solid var(--danger-border);
+      color: var(--danger);
+      font-size: 12px;
+      line-height: 1.45;
+      display: none;
+    }
+
+    .error-banner.visible {
+      display: block;
+    }
+
+    /* Recents */
+    .recents {
+      width: 100%;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .recents.visible {
+      display: flex;
+    }
+
+    .recents-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 2px;
+    }
+
+    .recents-label {
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+
+    .recents-clear {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 11px;
+      cursor: pointer;
+      padding: 2px 6px;
+      border-radius: 5px;
+      transition: color 140ms ease, background-color 140ms ease;
+    }
+
+    .recents-clear:hover {
+      color: var(--text-secondary);
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .recents-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-height: 152px;
+      overflow-y: auto;
+    }
+
+    .recent-item {
+      appearance: none;
+      width: 100%;
+      text-align: left;
+      border: 1px solid transparent;
+      background: var(--surface);
+      border-radius: 9px;
+      padding: 8px 11px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      transition: background-color 130ms ease, border-color 130ms ease;
+    }
+
+    .recent-item:hover {
+      background: var(--surface-hover);
+      border-color: var(--border);
+    }
+
+    .recent-badge {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+
+    .recent-badge.web {
+      background: rgba(147, 197, 253, 0.11);
+      color: var(--accent);
+    }
+
+    .recent-meta {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+
+    .recent-title {
+      font-size: 12.5px;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex-shrink: 0;
+      max-width: 52%;
+    }
+
+    .recent-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+      flex: 1;
+    }
+
+    /* Footer shortcut hints */
+    .footer {
+      position: relative;
+      z-index: 2;
+      padding: 10px 18px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 10px 14px;
+      flex-shrink: 0;
+    }
+
+    .hint {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    kbd {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+      font-size: 10.5px;
+      color: var(--text-secondary);
+      background: rgba(255, 255, 255, 0.045);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 5px;
+      padding: 1px 5px;
+    }
+
+    /* Full-window drag overlay */
+    .drag-overlay {
+      position: fixed;
+      inset: 12px;
+      z-index: 50;
+      border-radius: 18px;
+      border: 1.5px dashed rgba(147, 197, 253, 0.62);
+      background: rgba(10, 13, 20, 0.84);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 150ms ease;
+    }
+
+    .drag-overlay.visible {
+      opacity: 1;
+    }
+
+    .drag-overlay strong {
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    .drag-overlay span {
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    @media (max-height: 520px) {
+      .emblem-wrap,
+      .emblem-wrap svg {
+        width: 56px;
+        height: 56px;
+      }
+      .dropzone {
+        padding: 16px 18px;
+      }
+      .shell {
+        gap: 14px;
+      }
+      .footer {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient-grid" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand-tag">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span>RACSO PLAYER</span>
+    </div>
+
+    <div class="window-actions">
+      <button id="btn-display" class="icon-btn" type="button" title="切换显示器">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="1.75" y="2.75" width="12.5" height="8.25" rx="1.6" />
+          <path d="M5.5 13.5h5M8 11v2.5" />
+        </svg>
+        <span id="display-badge"></span>
+      </button>
+
+      <button id="btn-top" class="icon-btn" type="button" title="窗口置顶 (⌘T)">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5.5 2.5h5l-.8 3.6 2.3 2v1.1H4V8.1l2.3-2L5.5 2.5Z" />
+          <path d="M8 9.2V14" />
+        </svg>
+      </button>
+
+      <button id="btn-fullscreen" class="icon-btn" type="button" title="全屏切换 (⌘↵)">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2.5 6V3.5a1 1 0 0 1 1-1H6M10 2.5h2.5a1 1 0 0 1 1 1V6M13.5 10v2.5a1 1 0 0 1-1 1H10M6 13.5H3.5a1 1 0 0 1-1-1V10" />
+        </svg>
+      </button>
+
+      <button id="btn-minimize" class="icon-btn" type="button" title="最小化 (⌘M)">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+          <path d="M3.5 8.5h9" />
+        </svg>
+      </button>
+
+      <button id="btn-close" class="icon-btn danger" type="button" title="关闭窗口 (⌘W)">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+          <path d="M4 4l8 8M12 4l-8 8" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <section class="shell">
+      <div class="hero">
+        <div class="emblem-wrap" aria-hidden="true">
+          <svg viewBox="0 0 96 96" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="rp-frame" x1="14" y1="12" x2="82" y2="84" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#E2E8F0" stop-opacity="0.34" />
+                <stop offset="50%" stop-color="#94A3B8" stop-opacity="0.14" />
+                <stop offset="100%" stop-color="#93C5FD" stop-opacity="0.28" />
+              </linearGradient>
+              <linearGradient id="rp-bg" x1="16" y1="14" x2="80" y2="82" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#191E29" />
+                <stop offset="100%" stop-color="#0D1017" />
+              </linearGradient>
+              <linearGradient id="rp-prism" x1="37" y1="30" x2="66" y2="66" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#F8FAFC" />
+                <stop offset="55%" stop-color="#CBD5E1" />
+                <stop offset="100%" stop-color="#93C5FD" />
+              </linearGradient>
+            </defs>
+
+            <!-- Outer viewport container -->
+            <rect x="10" y="10" width="76" height="76" rx="20" fill="url(#rp-bg)" stroke="url(#rp-frame)" stroke-width="1.25" />
+
+            <!-- Precision frameless corner reticles -->
+            <path d="M24 31V24H31" stroke="#94A3B8" stroke-opacity="0.45" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M65 24H72V31" stroke="#94A3B8" stroke-opacity="0.45" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M72 65V72H65" stroke="#94A3B8" stroke-opacity="0.45" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M31 72H24V65" stroke="#94A3B8" stroke-opacity="0.45" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+
+            <!-- Optical calibration ring -->
+            <circle cx="48" cy="48" r="21.5" stroke="#93C5FD" stroke-opacity="0.16" stroke-width="1" stroke-dasharray="2.5 3.5" />
+
+            <!-- Minimal optical play prism -->
+            <path
+              d="M42.2 35.6C42.2 34.45 43.46 33.75 44.44 34.35L61.2 44.75C62.12 45.32 62.12 46.68 61.2 47.25L44.44 57.65C43.46 58.25 42.2 57.55 42.2 56.4V35.6Z"
+              fill="url(#rp-prism)"
+            />
+            <!-- Subtle specular inner facet -->
+            <path
+              d="M42.2 35.6C42.2 34.45 43.46 33.75 44.44 34.35L53.2 39.8L42.2 47.2V35.6Z"
+              fill="#FFFFFF"
+              fill-opacity="0.28"
+            />
+          </svg>
+        </div>
+
+        <h1>Racso Player</h1>
+        <p>无边纯净的本地 HTML 与网页播放器，顶部悬停呼出极简控制栏</p>
+      </div>
+
+      <button id="dropzone" class="dropzone" type="button">
+        <span class="dropzone-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 11.5V3.5" />
+            <path d="M5.75 6.75 9 3.5l3.25 3.25" />
+            <path d="M3.25 11.75v1.75a1.5 1.5 0 0 0 1.5 1.5h8.5a1.5 1.5 0 0 0 1.5-1.5v-1.75" />
+          </svg>
+        </span>
+        <span class="dropzone-title">拖放本地 .html / .htm 文件到此处，或点击选取</span>
+        <span class="dropzone-sub">支持大体积单页 HTML，完整保留 WebGL、音视频与交互动效</span>
+      </button>
+
+      <form id="url-form" class="url-form" autocomplete="off">
+        <svg class="url-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="8" cy="8" r="6" />
+          <path d="M2.2 8h11.6M8 2a9.5 9.5 0 0 1 0 12M8 2a9.5 9.5 0 0 0 0 12" />
+        </svg>
+        <input
+          id="url-input"
+          class="url-input"
+          type="text"
+          spellcheck="false"
+          placeholder="输入 https:// 或 http:// 网址，按回车直接打开"
+          aria-label="输入网址"
+        />
+        <button class="url-submit" type="submit">打开网址</button>
+      </form>
+
+      <div id="error-banner" class="error-banner" role="alert"></div>
+
+      <section id="recents" class="recents" aria-label="最近打开">
+        <div class="recents-header">
+          <span class="recents-label">最近打开</span>
+          <button id="btn-clear-recents" class="recents-clear" type="button">清空记录</button>
+        </div>
+        <div id="recents-list" class="recents-list"></div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="footer" aria-label="快捷键提示">
+    <span class="hint"><kbd>⌘O</kbd>打开文件</span>
+    <span class="hint"><kbd>⌘L</kbd>输入网址</span>
+    <span class="hint"><kbd>⌘T</kbd>置顶</span>
+    <span class="hint"><kbd>⌘↵</kbd>全屏</span>
+    <span class="hint"><kbd>Esc</kbd>退全屏</span>
+    <span class="hint"><kbd>⌘R</kbd>重载</span>
+    <span class="hint"><kbd>⌘W</kbd>关闭</span>
+  </footer>
+
+  <div id="drag-overlay" class="drag-overlay" aria-hidden="true">
+    <strong>松开即可播放 HTML 文件</strong>
+    <span>仅支持 .html 与 .htm 本地文件</span>
+  </div>
+
+  <script src="./welcome.js"></script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+{
+  "name": "racso-player",
+  "productName": "Racso Player",
+  "version": "1.2.0",
+  "description": "Frameless HTML player for macOS with opt-in local agent controls and optional ThreeRT rendering",
+  "main": "main.js",
+  "bin": {
+    "racso": "./racso.cjs"
+  },
+  "scripts": {
+    "start": "electron .",
+    "build": "node build.mjs",
+    "test": "node --test tests/*.test.cjs"
+  },
+  "keywords": [
+    "electron",
+    "macos",
+    "html-player",
+    "webgl",
+    "frameless"
+  ],
+  "license": "MIT",
+  "dependencies": {},
+  "devDependencies": {
+    "electron": "45.8.2",
+    "@electron/packager": "20.3.1"
+  },
+  "repository": "github:paraldaMeta/racso-player",
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}
