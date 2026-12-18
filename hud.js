@@ -79,6 +79,7 @@
   function applyState(state) {
     if (!state) return;
     lastState = state;
+    document.getElementById('btn-edit').disabled = state.target?.type !== 'file';
     updateTitleFromState();
 
     btnTop.classList.toggle('active', Boolean(state.alwaysOnTop));
@@ -137,6 +138,7 @@
     setUrlBarOpen(false, false);
     api.goHome();
   });
+  document.getElementById('btn-edit').onclick = () => api.editHtml();
   btnOpen.addEventListener('click', () => api.pickFile());
   btnUrl.addEventListener('click', () => setUrlBarOpen(!urlBarOpen));
   btnReload.addEventListener('click', () => api.reloadContent());

@@ -19,7 +19,7 @@ function load(name,exports,extra={}) {
     setTimeout(fn){timers.set(fn,fn);return fn},clearTimeout:f=>timers.delete(f),
     require(id){
       if(id==='electron')return {app,screen:{}}
-      if(['./studio','./ai-control','./threert'].includes(id))return {}
+      if(['./editor-main','./studio','./ai-control','./threert'].includes(id))return {}
       if(id==='./policy')return require('../policy')
       return extra[id]||require(id)
     }}

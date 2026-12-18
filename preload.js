@@ -27,6 +27,7 @@ function subscribe(channel, listener) {
 // Never attached to external web pages or played HTML content.
 contextBridge.exposeInMainWorld('racso', Object.freeze({
   getState: () => ipcRenderer.invoke('app:get-state'),
+  editHtml: () => ipcRenderer.invoke('editor:current'),
   pickFile: () => ipcRenderer.invoke('file:pick'),
   openFile: (filePath) => ipcRenderer.invoke('file:open', filePath),
   openUrl: (rawUrl) => ipcRenderer.invoke('url:open', rawUrl),

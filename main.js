@@ -1,6 +1,7 @@
 'use strict';
 
 const {displayTracker, shortcut} = require('./policy');
+const editor = require('./editor-main');
 const studio = require('./studio');
 const aiControl = require('./ai-control');
 const threert = require('./threert');
@@ -1361,6 +1362,8 @@ function rebuildApplicationMenu() {
       label: '文件',
       submenu: [
         {
+          label: '拖动文字与排版…', accelerator: 'Command+E', enabled: currentTarget?.type === 'file', click: editCurrent },
+        {
           label: '打开本地 HTML 文件…',
           accelerator: 'Command+O',
           click: () => showOpenFileDialog(),
@@ -1395,8 +1398,8 @@ function rebuildApplicationMenu() {
           label: '关闭窗口',
           accelerator: 'Command+W',
           click: () => {
-            if (mainWindow && !mainWindow.isDestroyed()) {
-              mainWindow.close();
+            if (BrowserWindow.getFocusedWindow()) {
+              BrowserWindow.getFocusedWindow().close();
             }
           },
         },
@@ -1484,6 +1487,17 @@ function resetContentZoom() {
 // Strict IPC handlers (UI-only privileges + isolated content file-drop)
 // ---------------------------------------------------------------------------
 
+function editCurrent() {
+  const url = contentView?.webContents.getURL();
+  if (!url?.startsWith('file:') || currentTarget?.type !== 'file') return;
+  const checked = validateLocalHtmlPath(url);
+  if (checked.ok) {
+    hideHudImmediately();
+    contentView.webContents.focus();
+    return editor.open(contentView.webContents,checked.filePath).catch(()=>notifyUiError('请在页面加载完成后再试'));
+  }
+}
+
 function registerIpcHandlers() {
   const guardUi = (handler) => (event, ...args) => {
     if (!isTrustedUiEvent(event)) {
@@ -1493,6 +1507,7 @@ function registerIpcHandlers() {
   };
 
   ipcMain.handle('app:get-state', guardUi(() => buildUiStatePayload()));
+  ipcMain.handle('editor:current', guardUi(editCurrent));
   ipcMain.handle('file:pick', guardUi(() => showOpenFileDialog()));
   ipcMain.handle('file:open', guardUi((_event, filePath) => openLocalFile(filePath)));
   ipcMain.handle('url:open', guardUi((_event, rawUrl) => openWebUrl(rawUrl)));

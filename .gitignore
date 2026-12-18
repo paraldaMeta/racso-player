@@ -5,3 +5,10 @@ dist/
 *.log
 *.app/
 .threert/
+android/tools/
+*.apk
+*.idsig
+*.p12
+*.keystore
+__pycache__/
+outputs/

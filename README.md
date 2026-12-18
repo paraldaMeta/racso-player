@@ -1,10 +1,29 @@
 # Racso Player
 
-**把 HTML 当作品放映。** 在 Mac 上打开交互课件、WebGL 展示或动态海报，窗口里只留作品本身。鼠标移到顶部，才会出现播放工具。日常上网仍可使用原来的浏览器。
+**把 HTML 当作品放映。** 在 Mac 或 Android 手机上打开交互课件、WebGL 展示或动态海报，窗口里只留作品本身。在 Mac 上把鼠标移到顶部，或在手机上轻点顶部细条，即可调出工具栏。日常上网仍可使用原来的浏览器。
 
-**A frameless HTML player for Apple Silicon Macs.** Present interactive slides, WebGL scenes and motion posters in a clean window. Use the optional local CLI to let an agent inspect and operate a document. A separate ThreeRT integration previews ray-traced projects.
+**A frameless HTML player and visual layout editor for Apple Silicon Macs and Android.** Present interactive slides, WebGL scenes and motion posters in a clean window. Use the optional local CLI to let an agent inspect and operate a document. A separate ThreeRT integration previews ray-traced projects.
 
 [English guide](#english-guide) · [MIT](LICENSE) · [示例场景](examples/pearl/game.ts)
+
+## 下载与安装
+
+[Mac 1.4.0 · Apple Silicon](https://github.com/paraldaMeta/racso-player/releases/download/v1.4.0/Racso-Player-1.4.0-mac-arm64.zip)　·　[Android 1.1.0 · APK](https://github.com/paraldaMeta/racso-player/releases/download/v1.4.0/Racso-Player-Android-1.1.0.apk)　·　[发布记录与校验值](https://github.com/paraldaMeta/racso-player/releases/tag/v1.4.0)
+
+- **Mac** 解压后将应用放入「应用程序」。此构建使用本地临时签名，未经 Apple 公证。请先核对来源和校验值，或使用下方命令自行构建。
+- **Android 8.0 及以上** 使用系统 WebView，手机端详细说明、源码和构建脚本见 [android](android/README.md)。通过文件管理器打开单个 HTML，带图片、脚本或视频时请选择整个项目文件夹。安卓支持画中画和 USB 配对操控。ThreeRT 渲染仍需 Mac。
+
+## 在画面上直接拖动文字
+
+1. 打开本地 HTML，切到需要调整的页面。Mac 按 **⌘E** 或点顶部铅笔，Android 点顶部细条再选「编辑」。
+2. 用鼠标或手指拖动文字块。选中后可放大、缩小、撤销或重做。Mac 支持方向键微调，按住 Shift 每次移动 10 像素。
+3. 点「预览」恢复页面交互，翻页后可点「继续编辑」。点「另存」生成排版副本。若项目有相对路径资源，请将副本保存在原文件旁边。退出前请先另存，退出或刷新会丢弃临时修改。
+
+编辑作用于可选中的 HTML 元素。图片、视频、Canvas 和 WebGL 内绘制的文字不能单独选取。排版副本保留原始 HTML 和脚本，并在文末增加 CSS 定位规则。页面通过 data-page、data-slide-index 或 data-scene 标记章节时，规则会限定到对应章节。复用同一个元素且没有章节标记的站点、严格内容安全策略或运行时改写样式的页面，可能需要额外适配。建议先预览并重新打开副本确认。
+
+拖动由 [interact.js 1.10.29](https://github.com/taye/interact.js) 提供，随包离线使用，许可见 [NOTICE](android/assets/NOTICE.txt)。只打开可信项目。
+
+**English** · [Download Mac and Android builds](https://github.com/paraldaMeta/racso-player/releases/tag/v1.4.0). On Mac press ⌘E, or on Android tap the top handle and choose 编辑. Drag text directly, preview and save a copy using 另存. Keep the copy beside the original to preserve relative asset paths. Text painted into canvas or images cannot be moved independently.
 
 ## 1.3.0 更新
 
@@ -14,7 +33,7 @@
 - ThreeRT 试映核对当前项目路径，拒绝无法解码的渲染结果。
 - 新增属性测试，覆盖快捷键、工具栏、自动刷新、页面切换、AI 会话、ThreeRT 取消等行为。
 
-运行 `npm test` 执行 17 项自动测试。可选的桌面交互测试需要本机安装 Playwright，并先停止已有的 AI 操控会话。该测试会打开自带测试页并短暂开启本地操控。
+运行 `npm test` 执行 18 项自动测试。可选的桌面交互测试需要本机安装 Playwright，并先停止已有的 AI 操控会话。该测试会打开自带测试页并短暂开启本地操控。
 
 ```sh
 npm run build

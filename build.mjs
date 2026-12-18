@@ -6,7 +6,7 @@ const [out] = await packager({
   name: pkg.productName, dir: '.', out: 'dist', platform: 'darwin', arch: 'arm64',
   electronVersion: pkg.devDependencies.electron, appBundleId: 'studio.racso.htmlplayer',
   overwrite: true, extraResource: ['examples/pearl'], asar: true, osxSign: false,
-  icon: 'Player.icns', ignore: /^\/(dist|tests|examples|\.git)(\/|$)/,
+  icon: 'Player.icns', ignore: /^\/(?:(?:dist|tests|examples|outputs|\.git)(?:\/|$)|android\/(?!assets(?:\/|$)))/,
   extendInfo: {
     CFBundleDisplayName: pkg.productName, NSHighResolutionCapable: true,
     CFBundleDocumentTypes: [{
