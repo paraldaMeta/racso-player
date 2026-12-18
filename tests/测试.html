@@ -1,0 +1,10 @@
+<!DOCTYPE html><html lang="zh"><meta charset="UTF-8"><title>Racso Player · AI 操作验证</title>
+<style>body{padding:8%;font:22px system-ui;background:#291a23;color:#fff}input,button{display:block;padding:12px;margin:12px;font-size:22px}footer{margin-top:110vh}</style>
+<h1>放映测试</h1>
+<input type="text" aria-label="主题" id="subject"><button onclick="document.querySelector('output').textContent=document.querySelector('#subject').value">更新标题</button>
+<output>等待输入</output>
+<input type="password" value="PASSWORD_SAMPLE" aria-label="密码"><input type="file"><input type="hidden" value="HIDDEN_SAMPLE">
+<button hidden>不可见</button>
+<footer>结束</footer>
+<script>addEventListener("keydown",event=>document.body.dataset.key=event.key)</script>
+</html>

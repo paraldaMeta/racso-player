@@ -1,5 +1,6 @@
 'use strict';
 
+const {displayTracker, shortcut} = require('./policy');
 const studio = require('./studio');
 const aiControl = require('./ai-control');
 const threert = require('./threert');
@@ -10,7 +11,6 @@ const {
   app,
   BrowserWindow,
   WebContentsView,
-  BrowserView,
   Menu,
   dialog,
   ipcMain,
@@ -32,7 +32,11 @@ const WELCOME_URL = pathToFileURL(WELCOME_FILE).href;
 const HUD_URL = pathToFileURL(HUD_FILE).href;
 
 const CONTENT_PARTITION = 'racso-content';
-const USE_WEB_CONTENTS_VIEW = typeof WebContentsView === 'function';
+const securePrefs = {
+  nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true,
+  allowRunningInsecureContent: false, webviewTag: false, navigateOnDragDrop: false,
+  experimentalFeatures: false,
+};
 
 const DEFAULT_WIDTH = 1200;
 const DEFAULT_HEIGHT = 760;
@@ -100,7 +104,7 @@ app.on('open-file', (event, filePath) => {
 
   const target = { type: 'file', value: validated.filePath };
   if (app.isReady() && mainWindow && !mainWindow.isDestroyed()) {
-    openTarget(target);
+    openChecked('file', validated);
     focusMainWindow();
   } else {
     pendingLaunchTarget = target;
@@ -396,15 +400,11 @@ function sanitizeRecents(list) {
     if (!item || typeof item !== 'object') continue;
     if (item.type !== 'file' && item.type !== 'url') continue;
     if (typeof item.target !== 'string' || !item.target) continue;
-    if (item.type === 'file') {
-      const ext = path.extname(item.target).toLowerCase();
-      if (!ALLOWED_HTML_EXTS.has(ext)) continue;
-    } else if (!validateWebUrl(item.target).ok) {
-      continue;
-    }
+    const target = item.type === 'url' ? validateWebUrl(item.target).url : item.target;
+    if (!target || (item.type === 'file' && !ALLOWED_HTML_EXTS.has(path.extname(target).toLowerCase()))) continue;
+    if (cleaned.some(r => r.type === item.type && r.target === target)) continue;
     cleaned.push({
-      type: item.type,
-      target: item.target,
+      type: item.type, target,
       title: typeof item.title === 'string' && item.title ? item.title : item.target,
       subtitle: typeof item.subtitle === 'string' ? item.subtitle : item.target,
       openedAt: Number.isFinite(item.openedAt) ? item.openedAt : Date.now(),
@@ -430,69 +430,28 @@ function recordRecentItem(entry) {
 }
 
 // ---------------------------------------------------------------------------
-// Child view compatibility layer (WebContentsView >=30, BrowserView fallback)
-// ---------------------------------------------------------------------------
-
+// Electron 45 WebContentsView
 function createChildView(webPreferences) {
-  if (USE_WEB_CONTENTS_VIEW) {
-    return new WebContentsView({ webPreferences });
-  }
-  return new BrowserView({ webPreferences });
+  return new WebContentsView({ webPreferences });
 }
 
 function attachChildView(win, view) {
-  if (!win || win.isDestroyed() || !view) return;
-  if (USE_WEB_CONTENTS_VIEW) {
-    if (!win.contentView.children.includes(view)) {
-      win.contentView.addChildView(view);
-    }
-  } else if (!win.getBrowserViews().includes(view)) {
-    win.addBrowserView(view);
-  }
+  if (!win.contentView.children.includes(view)) win.contentView.addChildView(view);
 }
 
 function detachChildView(win, view) {
-  if (!win || win.isDestroyed() || !view) return;
-  if (USE_WEB_CONTENTS_VIEW) {
-    if (win.contentView.children.includes(view)) {
-      win.contentView.removeChildView(view);
-    }
-  } else if (win.getBrowserViews().includes(view)) {
-    win.removeBrowserView(view);
-  }
-}
-
-function setViewTransparent(view) {
-  if (view && typeof view.setBackgroundColor === 'function') {
-    view.setBackgroundColor('#00000000');
-  }
+  if (win.contentView.children.includes(view)) win.contentView.removeChildView(view);
 }
 
 function setHudViewDisplayed(visible) {
   if (!mainWindow || mainWindow.isDestroyed() || !hudView) return;
-  const [contentWidth] = mainWindow.getContentSize();
-
-  if (USE_WEB_CONTENTS_VIEW) {
-    if (visible) {
-      const children = mainWindow.contentView.children;
-      if (children[children.length - 1] !== hudView) {
-        detachChildView(mainWindow, hudView);
-        attachChildView(mainWindow, hudView);
-      }
-      hudView.setBounds({ x: 0, y: 0, width: Math.max(1, contentWidth), height: HUD_HEIGHT });
-      hudView.setVisible(true);
-    } else {
-      hudView.setVisible(false);
-      hudView.setBounds({ x: 0, y: 0, width: 0, height: 0 });
-    }
-  } else if (visible) {
+  if (visible && mainWindow.contentView.children.at(-1) !== hudView) {
     detachChildView(mainWindow, hudView);
     attachChildView(mainWindow, hudView);
-    hudView.setBounds({ x: 0, y: 0, width: Math.max(1, contentWidth), height: HUD_HEIGHT });
-  } else {
-    hudView.setBounds({ x: 0, y: 0, width: 0, height: 0 });
-    detachChildView(mainWindow, hudView);
   }
+  hudView.setBounds({ x: 0, y: 0, width: visible ? Math.max(1, mainWindow.getContentSize()[0]) : 0,
+    height: visible ? HUD_HEIGHT : 0 });
+  hudView.setVisible(visible);
 }
 
 function destroyView(view) {
@@ -555,14 +514,7 @@ function createMainWindow() {
     show: false,
     webPreferences: {
       preload: UI_PRELOAD_FILE,
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: true,
-      webSecurity: true,
-      allowRunningInsecureContent: false,
-      webviewTag: false,
-      navigateOnDragDrop: false,
-      experimentalFeatures: false,
+      ...securePrefs,
     },
   });
 
@@ -575,8 +527,9 @@ function createMainWindow() {
 
   mainWindow.loadFile(WELCOME_FILE);
 
-  mainWindow.once('ready-to-show', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
+  const win = mainWindow;
+  win.once('ready-to-show', () => {
+    if (win !== mainWindow || win.isDestroyed()) return;
     broadcastAppState();
 
     if (pendingLaunchTarget) {
@@ -592,11 +545,18 @@ function createMainWindow() {
     scheduleBoundsSave();
   });
 
-  mainWindow.on('move', () => {
-    scheduleBoundsSave();
+  const displayId = () => screen.getDisplayMatching(win.getBounds()).id;
+  const updateDisplay = displayTracker(displayId(), () => {
     broadcastAppState();
     rebuildApplicationMenu();
   });
+  const trackDisplay = () => updateDisplay(displayId());
+  for (const event of ['move', 'resize']) win.on(event, trackDisplay);
+  win.on('move', scheduleBoundsSave);
+  for (const event of ['display-metrics-changed', 'display-added', 'display-removed']) {
+    screen.on(event, trackDisplay);
+    win.once('closed', () => screen.removeListener(event, trackDisplay));
+  }
 
   mainWindow.on('enter-full-screen', () => {
     stopWindowDrag();
@@ -658,17 +618,10 @@ function createHudView() {
 
   hudView = createChildView({
     preload: UI_PRELOAD_FILE,
-    nodeIntegration: false,
-    contextIsolation: true,
-    sandbox: true,
-    webSecurity: true,
-    allowRunningInsecureContent: false,
-    webviewTag: false,
-    navigateOnDragDrop: false,
-    experimentalFeatures: false,
+    ...securePrefs,
   });
 
-  setViewTransparent(hudView);
+  hudView.setBackgroundColor('#00000000');
   lockUiWebContents(hudView.webContents, HUD_URL);
   attachKeyboardGuards(hudView.webContents);
 
@@ -677,11 +630,8 @@ function createHudView() {
     broadcastAppState();
   });
 
-  if (USE_WEB_CONTENTS_VIEW) {
-    attachChildView(mainWindow, hudView);
-    hudView.setBounds({ x: 0, y: 0, width: 0, height: 0 });
-    hudView.setVisible(false);
-  }
+  attachChildView(mainWindow, hudView);
+  setHudViewDisplayed(false);
 }
 
 function lockUiWebContents(wc, allowedUrl) {
@@ -697,44 +647,18 @@ function lockUiWebContents(wc, allowedUrl) {
 }
 
 function attachKeyboardGuards(wc) {
+  const actions = new Map(Object.entries({
+    KeyT: toggleAlwaysOnTop, Enter: toggleFullScreen, NumpadEnter: toggleFullScreen,
+    KeyO: showOpenFileDialog, KeyW: () => mainWindow.close(), KeyR: reloadCurrentContent,
+    CloseBar: () => setHudUrlBarOpen(false), ExitFullscreen: () => mainWindow.setFullScreen(false),
+  }));
   wc.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown') return;
-
-    // Escape: close HUD URL bar first; otherwise exit fullscreen if active;
-    // when not in fullscreen, pass Escape through to webpage untouched.
-    if (
-      input.key === 'Escape' &&
-      !input.meta &&
-      !input.control &&
-      !input.alt &&
-      !input.shift
-    ) {
-      if (hudUrlBarOpen) {
-        event.preventDefault();
-        setHudUrlBarOpen(false);
-        return;
-      }
-      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen() && !isHtmlFullScreen) {
-        event.preventDefault();
-        mainWindow.setFullScreen(false);
-      }
-      return;
-    }
-
-    // Handle accelerators in all views, including documents with keyboard listeners.
-    if (!input.meta || input.control || input.alt || input.shift) return;
-    const action = {
-      KeyT: toggleAlwaysOnTop,
-      Enter: toggleFullScreen,
-      NumpadEnter: toggleFullScreen,
-      KeyO: showOpenFileDialog,
-      KeyW: () => mainWindow.close(),
-      KeyR: reloadCurrentContent,
-    }[input.code];
-    if (action) {
-      event.preventDefault();
-      if (!input.isAutoRepeat) action();
-    }
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const key = shortcut(input, hudUrlBarOpen, input.key === 'Escape' && mainWindow.isFullScreen(), isHtmlFullScreen);
+    const action = actions.get(key);
+    if (!action) return;
+    event.preventDefault();
+    if (!input.isAutoRepeat || !input.meta) action();
   });
 }
 
@@ -759,8 +683,9 @@ function syncChildViewBounds() {
 
 function createFreshContentView() {
   if (contentView) {
-    destroyView(contentView);
+    const old = contentView;
     contentView = null;
+    destroyView(old);
   }
 
   isHtmlFullScreen = false;
@@ -768,14 +693,7 @@ function createFreshContentView() {
   contentView = createChildView({
     partition: CONTENT_PARTITION,
     preload: CONTENT_PRELOAD_FILE,
-    nodeIntegration: false,
-    contextIsolation: true,
-    sandbox: true,
-    webSecurity: true,
-    allowRunningInsecureContent: false,
-    webviewTag: false,
-    navigateOnDragDrop: false,
-    experimentalFeatures: false,
+    ...securePrefs,
     backgroundThrottling: false,
   });
 
@@ -817,14 +735,17 @@ function createFreshContentView() {
     return { action: 'deny' };
   });
 
-  wc.on('did-start-loading', () => {
+  const onCurrent = (event, handler) => wc.on(event, (...args) => {
+    if (contentView?.webContents === wc) handler(...args);
+  });
+  onCurrent('did-start-loading', () => {
     if (currentTarget) {
       currentTarget.loading = true;
       broadcastAppState();
     }
   });
 
-  wc.on('did-finish-load', () => {
+  onCurrent('did-finish-load', () => {
     if (!currentTarget || !contentView || contentView.webContents !== wc) return;
     currentTarget.loading = false;
     const pageTitle = wc.getTitle();
@@ -840,7 +761,7 @@ function createFreshContentView() {
     }
   });
 
-  wc.on('page-title-updated', (_event, title) => {
+  onCurrent('page-title-updated', (_event, title) => {
     if (!currentTarget || !title || !title.trim()) return;
     currentTarget.title = title.trim();
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -849,23 +770,23 @@ function createFreshContentView() {
     broadcastAppState();
   });
 
-  wc.on('enter-html-full-screen', () => {
+  onCurrent('enter-html-full-screen', () => {
     isHtmlFullScreen = true;
     broadcastAppState();
   });
 
-  wc.on('leave-html-full-screen', () => {
+  onCurrent('leave-html-full-screen', () => {
     isHtmlFullScreen = false;
     broadcastAppState();
   });
 
-  wc.on('did-fail-load', (_event, errorCode, errorDescription, _validatedURL, isMainFrame) => {
+  onCurrent('did-fail-load', (_event, errorCode, errorDescription, _validatedURL, isMainFrame) => {
     if (!isMainFrame || errorCode === -3) return; // Ignore aborted loads
     const reason = errorDescription || `错误代码 ${errorCode}`;
     returnToWelcome(`无法加载内容：${reason}`);
   });
 
-  wc.on('render-process-gone', (_event, details) => {
+  onCurrent('render-process-gone', (_event, details) => {
     const reason = details && details.reason ? details.reason : 'renderer-crash';
     returnToWelcome(`页面渲染进程异常终止（${reason}），已返回欢迎页。`);
   });
@@ -880,7 +801,7 @@ function createFreshContentView() {
   });
 
   // Ensure HUD remains above contentView when later shown
-  if (hudView && USE_WEB_CONTENTS_VIEW) {
+  if (hudView) {
     detachChildView(mainWindow, hudView);
     attachChildView(mainWindow, hudView);
     if (!hudVisible) {
@@ -921,80 +842,38 @@ function openTarget(target) {
   return { ok: false, error: '不支持的打开类型。' };
 }
 
-function openLocalFile(rawPath) {
-  const checked = validateLocalHtmlPath(rawPath);
+const openLocalFile = value => openChecked('file', validateLocalHtmlPath(value));
+const openWebUrl = value => openChecked('url', validateWebUrl(value));
+
+function openChecked(type, checked) {
   if (!checked.ok) {
     notifyUiError(checked.error);
     return checked;
   }
-
+  const local = type === 'file';
+  const target = local ? checked.filePath : checked.url;
   if (!mainWindow || mainWindow.isDestroyed()) {
-    pendingLaunchTarget = { type: 'file', value: checked.filePath };
+    pendingLaunchTarget = { type, value: target };
     createMainWindow();
     return { ok: true };
   }
-
+  pendingLaunchTarget = null;
   appMode = 'playing';
-  currentTarget = {
-    type: 'file',
-    target: checked.filePath,
-    title: checked.title,
-    subtitle: checked.subtitle,
-    loading: true,
-  };
-
-  recordRecentItem(currentTarget);
+  currentTarget = { type, target, title: checked.title, subtitle: checked.subtitle, loading: true };
   mainWindow.setTitle(`${checked.title} — Racso Player`);
   hideHudImmediately();
   createFreshContentView();
-  startHoverPolling();
-  broadcastAppState();
-  rebuildApplicationMenu();
-
-  // Stream directly from disk via Chromium's native file loader (safe for 100MB+ HTML)
-  contentView.webContents.loadFile(checked.filePath).catch((err) => {
-    if (err && err.code === 'ERR_ABORTED') return;
-    returnToWelcome(`无法打开本地文件：${err && err.message ? err.message : '未知错误'}`);
+  const wc = contentView.webContents;
+  const load = local ? wc.loadFile(target) : wc.loadURL(target);
+  load.catch(err => {
+    if (contentView?.webContents !== wc || err?.code === 'ERR_ABORTED') return;
+    const prefix = local ? '无法打开本地文件' : '无法访问网址';
+    returnToWelcome(`${prefix}：${err?.message || '未知错误'}`);
   });
-
-  return { ok: true };
-}
-
-function openWebUrl(rawUrl) {
-  const checked = validateWebUrl(rawUrl);
-  if (!checked.ok) {
-    notifyUiError(checked.error);
-    return checked;
-  }
-
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    pendingLaunchTarget = { type: 'url', value: checked.url };
-    createMainWindow();
-    return { ok: true };
-  }
-
-  appMode = 'playing';
-  currentTarget = {
-    type: 'url',
-    target: checked.url,
-    title: checked.title,
-    subtitle: checked.subtitle,
-    loading: true,
-  };
-
   recordRecentItem(currentTarget);
-  mainWindow.setTitle(`${checked.title} — Racso Player`);
-  hideHudImmediately();
-  createFreshContentView();
   startHoverPolling();
   broadcastAppState();
   rebuildApplicationMenu();
-
-  contentView.webContents.loadURL(checked.url).catch((err) => {
-    if (err && err.code === 'ERR_ABORTED') return;
-    returnToWelcome(`无法访问网址：${err && err.message ? err.message : '连接失败'}`);
-  });
-
   return { ok: true };
 }
 
@@ -1006,8 +885,9 @@ function returnToWelcome(errorMessage = null) {
   hideHudImmediately();
 
   if (contentView) {
-    destroyView(contentView);
+    const old = contentView;
     contentView = null;
+    destroyView(old);
   }
 
   appMode = 'welcome';
@@ -1648,44 +1528,14 @@ function registerIpcHandlers() {
     })
   );
 
-  ipcMain.on('window:close', (event) => {
-    if (!isTrustedUiEvent(event)) return;
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.close();
-    }
-  });
-
-  ipcMain.on('window:minimize', (event) => {
-    if (!isTrustedUiEvent(event)) return;
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.minimize();
-    }
-  });
-
-  ipcMain.on('window:maximize-toggle', (event) => {
-    if (!isTrustedUiEvent(event)) return;
-    toggleMaximizeRestore();
-  });
-
-  ipcMain.on('window:home', (event) => {
-    if (!isTrustedUiEvent(event)) return;
-    returnToWelcome();
-  });
-
-  ipcMain.on('window:reload', (event) => {
-    if (!isTrustedUiEvent(event)) return;
-    reloadCurrentContent();
-  });
-
-  ipcMain.on('window:drag-start', (event) => {
-    if (!isTrustedUiEvent(event)) return;
-    startWindowDrag();
-  });
-
-  ipcMain.on('window:drag-end', (event) => {
-    if (!isTrustedUiEvent(event)) return;
-    stopWindowDrag();
-  });
+  const commands = {
+    close: () => mainWindow?.close(), minimize: () => mainWindow?.minimize(),
+    'maximize-toggle': toggleMaximizeRestore, home: () => returnToWelcome(),
+    reload: reloadCurrentContent, 'drag-start': startWindowDrag, 'drag-end': stopWindowDrag,
+  };
+  for (const [name, run] of Object.entries(commands)) {
+    ipcMain.on('window:' + name, guardUi(() => run()));
+  }
 
   ipcMain.on('hud:url-bar-state', (event, open) => {
     if (!isTrustedUiEvent(event)) return;
@@ -1703,7 +1553,7 @@ function registerIpcHandlers() {
       notifyUiError(checked.error);
       return;
     }
-    openLocalFile(checked.filePath);
+    openChecked('file', checked);
   });
 }
 

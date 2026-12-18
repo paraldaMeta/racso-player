@@ -46,7 +46,7 @@ let boundFilePath = null;
 let boundFileHref = null;
 let boundRebuildMenu = null;
 
-let enabled = false;
+let enabled = false, epoch = 0;
 let server = null;
 const activeSockets = new Set();
 
@@ -79,7 +79,11 @@ function runInIsolatedWorld(fn, arg) {
     return Promise.reject(new Error('当前没有已开启的本地 HTML AI 控制会话。'));
   }
   const code = `(${fn.toString()})(${JSON.stringify(arg)})`;
-  return boundWc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD_ID, [{ code }]);
+  const issued = epoch;
+  return boundWc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD_ID, [{ code }]).then(result => {
+    if (issued !== epoch || !enabled) throw Error('会话已变更，请重试。');
+    return result;
+  });
 }
 
 function notifyToast(message) {
@@ -201,12 +205,12 @@ async function handleSnapshot() {
     const root = document.querySelector('dialog[open]') || document.body || document.documentElement;
     const refs = [];
     const elements = [];
-    const seenEl = new Set();
+
 
     const candidates = root.querySelectorAll(INTERACTIVE_SELECTOR);
     for (let i = 0; i < candidates.length && elements.length < 120; i += 1) {
       const el = candidates[i];
-      if (seenEl.has(el)) continue;
+
       if (el.closest('[hidden],[inert],#racso-fps,#racso-status-toast')) continue;
       if (isPasswordLike(el) || isFileInput(el) || isHiddenInput(el)) continue;
 
@@ -223,7 +227,7 @@ async function handleSnapshot() {
         continue;
       }
 
-      seenEl.add(el);
+
       const id = refs.length + 1;
       refs.push(el);
 
@@ -362,7 +366,7 @@ async function handleClick(params) {
     const cx = Math.max(1, Math.min(window.innerWidth - 2, Math.round(rect.left + rect.width / 2)));
     const cy = Math.max(1, Math.min(window.innerHeight - 2, Math.round(rect.top + rect.height / 2)));
     const hit = document.elementFromPoint(cx, cy);
-    if (!hit || !el.contains(hit) || el.disabled || el.closest('[inert],[hidden]')) return {ok:false,error:'元素被遮挡或不可用，请重取快照。'};
+    if (!hit || !el.contains(hit) || !el.checkVisibility({opacityProperty:true, visibilityProperty:true}) || el.disabled || el.closest('[inert],[hidden]')) return {ok:false,error:'元素被遮挡或不可用，请重取快照。'};
     const label = String(el.getAttribute('aria-label') || el.innerText || el.tagName || '')
       .replace(/\s+/g, ' ')
       .trim()
@@ -423,7 +427,7 @@ async function handleKey(params) {
     throw new Error('本地 AI 控制会话已停止。');
   }
 
-  const allowed = await runInIsolatedWorld(() => !document.activeElement?.matches('input[type=password],input[type=file],[autocomplete*=password],[autocomplete*=one-time-code],iframe'),null);
+  const allowed = await runInIsolatedWorld(() => !document.activeElement?.matches('input[type=password],input[type=file],[autocomplete*=password i],[autocomplete*=one-time-code i],iframe'),null);
   if (!allowed || !enabled || !isLocalSessionReady()) throw Error('当前焦点不支持 AI 输入。');
   boundWc.focus();
   boundWc.sendInputEvent({ type: 'keyDown', keyCode });
@@ -461,6 +465,9 @@ async function handleFill(params) {
     }
 
     const tag = el.tagName.toLowerCase();
+    if (el.closest('[hidden],[inert]') || !el.checkVisibility({opacityProperty:true, visibilityProperty:true})) {
+      return {ok:false,error:'目标已隐藏，请重取快照。'};
+    }
     const ac = String(el.getAttribute('autocomplete') || '').toLowerCase();
     if (ac.includes('password') || ac.includes('one-time-code')) {
       return { ok: false, error: '出于安全限制，禁止向密码或验证码字段输入内容。' };
@@ -575,8 +582,9 @@ async function handleShot() {
   }
 
   const wc = boundWc;
+  const issued = epoch;
   const image = await wc.capturePage();
-  if (!enabled || wc !== boundWc || image.isEmpty()) {
+  if (issued !== epoch || !enabled || wc !== boundWc || image.isEmpty()) {
     throw new Error('当前画面尚未就绪，无法截图。');
   }
 
@@ -645,6 +653,8 @@ function startSession() {
     activeSockets.add(socket);
     socket.setTimeout(SOCKET_TIMEOUT_MS);
 
+    socket.setEncoding('utf8');
+    let dispatched = false;
     let buffer = '';
     let handled = false;
 
@@ -671,8 +681,8 @@ function startSession() {
     });
 
     socket.on('data', (chunk) => {
-      if (handled) return;
-      buffer += chunk.toString('utf8');
+      if (handled || dispatched || server !== srv) return;
+      buffer += chunk;
       if (Buffer.byteLength(buffer, 'utf8') > MAX_REQUEST_BYTES) {
         sendResponse({ ok: false, error: '请求体积超出限制（最大 16KB）。' });
         return;
@@ -690,6 +700,7 @@ function startSession() {
         return;
       }
 
+      dispatched = true;
       dispatchCommand(parsed)
         .then((data) => sendResponse({ ok: true, data }))
         .catch((err) => sendResponse({ ok: false, error: String(err && err.message ? err.message : err) }));
@@ -697,11 +708,13 @@ function startSession() {
   });
 
   srv.on('error', (err) => {
+    if (server !== srv) return;
     stopSession(false);
     dialog.showErrorBox('Racso Player', `无法启动本地 AI 控制 Socket：${err.message}`);
   });
 
   srv.listen(SOCKET_PATH, () => {
+    if (server !== srv) return;
     try {
       fs.chmodSync(SOCKET_PATH, 0o600);
     } catch {
@@ -720,6 +733,7 @@ function startSession() {
 
 function stopSession(showNotice = true) {
   const wasEnabled = enabled || Boolean(server);
+  epoch++;
   enabled = false;
 
   for (const sock of activeSockets) {
@@ -746,10 +760,11 @@ function stopSession(showNotice = true) {
   if (wasEnabled && showNotice) {
     notifyToast('本地 AI 控制会话已停止');
   }
-  if (boundRebuildMenu) boundRebuildMenu();
+  if (wasEnabled && boundRebuildMenu) boundRebuildMenu();
 }
 
 function bind(wc, target, rebuildMenu) {
+  boundRebuildMenu = null;
   reset();
   boundWc = wc;
   boundRebuildMenu = rebuildMenu;

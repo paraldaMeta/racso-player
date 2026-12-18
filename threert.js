@@ -1,5 +1,6 @@
 'use strict';
 
+const {projectMatches, frameCount} = require('./policy');
 const { execFile } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -329,10 +330,10 @@ async function renderProject(projectDir, history = MIN_HISTORY) {
     if (!/hardware ray queries|hardware ray tracing/i.test(rt + status)) {
       throw Error('ThreeRT 未确认硬件光追已启动。');
     }
-    if (!status.includes(checked.projectDir) && !status.includes(fs.realpathSync(checked.projectDir))) throw Error('ThreeRT 当前项目已切换，请重试。');
+    if (!projectMatches(status, checked.projectDir, fs.realpathSync(checked.projectDir))) throw Error('ThreeRT 当前项目已切换，请重试。');
     const result = await request(['shot', '-o', outPath, '--history', String(history)]);
-    const samples = Number(result.match(/(\d+) frames accumulated/)?.[1] || 0);
-    const after = await request(['status']); if (!after.includes(checked.projectDir) && !after.includes(fs.realpathSync(checked.projectDir))) throw Error('渲染时项目已切换。');
+    const samples = frameCount(result);
+    if (!projectMatches(await request(['status']), checked.projectDir, fs.realpathSync(checked.projectDir))) throw Error('渲染时项目已切换。');
     if (previewWindow && !previewWindow.isDestroyed()) { previewWindow.show(); previewWindow.focus(); }
 
     if (!fs.existsSync(outPath) || fs.statSync(outPath).size === 0) {
@@ -340,7 +341,8 @@ async function renderProject(projectDir, history = MIN_HISTORY) {
     }
 
     const img = nativeImage.createFromPath(outPath);
-    const size = img.isEmpty() ? { width: 0, height: 0 } : img.getSize();
+    if (img.isEmpty()) throw Error('无法解码 ThreeRT 输出。');
+    const size = img.getSize();
 
     previewState = {
       ...previewState,

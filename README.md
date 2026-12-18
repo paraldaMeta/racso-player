@@ -6,6 +6,21 @@
 
 [English guide](#english-guide) · [MIT](LICENSE) · [示例场景](examples/pearl/game.ts)
 
+## 1.3.0 更新
+
+- 窗口在同一屏幕上移动时跳过菜单重建。跨屏移动和显示器变化仍会更新菜单。
+- 切换页面后忽略旧页面的延迟加载错误，最近打开的网址统一格式并去重。
+- 本地 AI 会话隔离异步结果，防止重复派发分包请求。输入前重新检查可见性和敏感字段。
+- ThreeRT 试映核对当前项目路径，拒绝无法解码的渲染结果。
+- 新增属性测试，覆盖快捷键、工具栏、自动刷新、页面切换、AI 会话、ThreeRT 取消等行为。
+
+运行 `npm test` 执行 17 项自动测试。可选的桌面交互测试需要本机安装 Playwright，并先停止已有的 AI 操控会话。该测试会打开自带测试页并短暂开启本地操控。
+
+```sh
+npm run build
+node tests/dom-properties.cjs "dist/Racso Player-darwin-arm64/Racso Player.app/Contents/MacOS/Racso Player"
+```
+
 ## 三种用法
 
 - **现场放映**　拖入 HTML，或用 ⌘O 打开本地文件。⌘Enter 切换全屏，Esc 退出，⌘T 置顶。顶部工具栏可将窗口移动到另一块屏幕。
